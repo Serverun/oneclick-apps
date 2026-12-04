@@ -1,0 +1,61 @@
+# Rocket.Chat — Serverun one-click template.
+# Folder name = catalog slug ("rocketchat"). Tag: rocketchat-<version>-r<N>.
+# Single published port: rocketchat/3000 (HTTP). MongoDB stays private.
+# ROOT_URL is a URL variable: it has a default here and is patched with the
+# final endpoint URL after configure, before deploy (plan R7).
+services:
+  rocketchat:
+    image: rocket.chat:9.0.0@sha256:c7280a4c020eef9d7c51dff6a91c423b095d638cafefe3a4ffa09b54acaa5e77
+    restart: unless-stopped
+    ports:
+      - "3000"
+    environment:
+      ROOT_URL: ${ROOT_URL:-}
+      PORT: "3000"
+      MONGO_URL: mongodb://mongodb:27017/rocketchat?replicaSet=rs0
+    depends_on:
+      mongodb-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:3000/api/info', (r) => process.exit(r.statusCode && r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  # Single-node replica set: Rocket.Chat needs change streams (a standalone
+  # mongod is not enough). The runner gives Job services their own bounded
+  # restart policy and waits for exit 0 before starting dependents.
+  mongodb:
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # One-shot job: initiates rs0 once the database answers ping. Exits 0 when
+  # the set already exists (restarts are harmless).
+  mongodb-init:
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        mongosh mongodb://mongodb:27017 --quiet --eval 'try { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongodb:27017" }] }) } catch (e) { if (e.codeName !== "AlreadyInitialized") { print(e); exit(1) } }'
+
+volumes:
+  mongodb_data:

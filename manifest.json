@@ -1,0 +1,35 @@
+{
+  "generatedAt": "2026-12-04T07:15:57.792Z",
+  "apps": {
+    "rocketchat": {
+      "slug": "rocketchat",
+      "composeFilePath": "apps/rocketchat/compose.yaml",
+      "images": [
+        "mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4",
+        "mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4",
+        "rocket.chat:9.0.0@sha256:c7280a4c020eef9d7c51dff6a91c423b095d638cafefe3a4ffa09b54acaa5e77"
+      ],
+      "envVars": [
+        {
+          "name": "ROOT_URL",
+          "hasDefault": true,
+          "occurrences": 1
+        }
+      ],
+      "requiredEnvVars": [],
+      "publishedPorts": [
+        {
+          "service": "rocketchat",
+          "target": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "volumes": [
+        "mongodb_data"
+      ],
+      "jobServices": [
+        "mongodb-init"
+      ]
+    }
+  }
+}
