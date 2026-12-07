@@ -54,7 +54,7 @@ services:
     entrypoint:
       - sh
       - -ec
-      - |
+      - >-
         mongosh mongodb://mongodb:27017 --quiet --eval 'try { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongodb:27017" }] }) } catch (e) { if (e.codeName !== "AlreadyInitialized") { print(e); exit(1) } }'
 
 volumes:
