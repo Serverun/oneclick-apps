@@ -27,9 +27,11 @@ rule 9.
 
 ## Upgrades
 
-1. Pick the new upstream version, update `image:` (tag **and** digest), run
-   `node scripts/lint-templates.mjs`, then tag `rocketchat-<new>-r1` (or bump
-   `-r<N>` when re-releasing the same version).
+1. Pick the new upstream version, update `image:` (tag **and** digest), point
+   `template.ref` in `app.json` at the tag you will cut, run
+   `node scripts/lint-templates.mjs --write-manifest`, then tag
+   `rocketchat-<new>-r1` (or bump `-r<N>` when re-releasing the same
+   version).
 2. Rocket.Chat runs its database migrations on start. Downgrading after a
    migration is not supported: restore from a backup instead.
 3. MongoDB data lives in the named volume `mongodb_data`; backups/restore go

@@ -6,6 +6,16 @@
 //   node scripts/lint-templates.mjs --tag <tag>     # additionally validate a release tag
 //   node scripts/lint-templates.mjs --write-manifest # regenerate manifest.json
 //
+// Each app folder carries:
+//   compose.yaml  the deployable file (rules 1–9)
+//   app.json      the gallery entry (metadata + inputs/secrets/license)
+//   NOTES.md      upstream links, upgrade notes, caveats
+//
+// manifest.json (v2) is the generated inventory the web app fetches at
+// runtime: app.json metadata merged with the compose facts below. It is
+// deterministic (no timestamps) so `--write-manifest` + `git diff` is a
+// clean CI freshness check.
+//
 // Requires Docker Compose (the same tool the platform's builder runs).
 // Exits 1 on any error; warnings do not fail the run.
 
@@ -36,6 +46,12 @@ const ALLOWED_HOST_IPS = new Set([
   "localhost",
 ]);
 const MAX_PUBLISHED_PORTS = 20;
+const INPUT_TYPES = new Set(["text", "email", "password", "select"]);
+const SECRET_KINDS = new Set(["password", "hex", "base64"]);
+const STATUSES = new Set(["available", "coming_soon"]);
+const ENV_VAR_RE = /^[A-Z][A-Z0-9_]*$/;
+const INPUT_KEY_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const CATEGORY_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 let errors = 0;
 let warnings = 0;
@@ -214,6 +230,187 @@ function collectJobs(services) {
   return jobs;
 }
 
+// ── app.json (gallery entry) ────────────────────────────────────────────────
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function lintEnvVarEntry(prefix, entry, kind) {
+  if (!entry || typeof entry !== "object") {
+    fail(`${prefix}${kind} entry must be an object`);
+    return null;
+  }
+  if (!ENV_VAR_RE.test(entry.envVar ?? ""))
+    fail(`${prefix}${kind} envVar "${entry.envVar}" must match ${ENV_VAR_RE}`);
+  if (!isNonEmptyString(entry.service))
+    fail(`${prefix}${kind} service must be a non-empty string`);
+  return entry;
+}
+
+function lintInput(prefix, input) {
+  if (!input || typeof input !== "object") {
+    fail(`${prefix}input entry must be an object`);
+    return null;
+  }
+  if (!INPUT_KEY_RE.test(input.key ?? ""))
+    fail(`${prefix}input key "${input.key}" must match ${INPUT_KEY_RE}`);
+  lintEnvVarEntry(prefix, input, `input "${input.key}"`);
+  if (!isNonEmptyString(input.label))
+    fail(`${prefix}input "${input.key}": label must be a non-empty string`);
+  if (!INPUT_TYPES.has(input.type))
+    fail(`${prefix}input "${input.key}": unknown type "${input.type}"`);
+  if (typeof input.required !== "boolean")
+    fail(`${prefix}input "${input.key}": required must be a boolean`);
+  if (input.type === "select") {
+    if (!Array.isArray(input.options) || !input.options.length)
+      fail(`${prefix}input "${input.key}": select needs a non-empty options array`);
+    else
+      for (const option of input.options)
+        if (!option || !isNonEmptyString(option.value) || !isNonEmptyString(option.label))
+          fail(`${prefix}input "${input.key}": option entries need value and label`);
+  }
+  if (input.pattern !== undefined) {
+    try {
+      new RegExp(input.pattern);
+    } catch {
+      fail(`${prefix}input "${input.key}": pattern is not a valid regular expression`);
+    }
+  }
+  if (input.hint !== undefined && typeof input.hint !== "string")
+    fail(`${prefix}input "${input.key}": hint must be a string`);
+  return input;
+}
+
+function lintGeneratedSecret(prefix, secret) {
+  if (!secret || typeof secret !== "object") {
+    fail(`${prefix}generatedSecrets entry must be an object`);
+    return null;
+  }
+  lintEnvVarEntry(prefix, secret, "generatedSecrets entry");
+  if (!SECRET_KINDS.has(secret.kind))
+    fail(`${prefix}generatedSecrets kind "${secret.kind}" must be one of ${[...SECRET_KINDS].join("/")}`);
+  if (!Number.isInteger(secret.length) || secret.length < 8 || secret.length > 256)
+    fail(`${prefix}generatedSecrets length must be an integer 8–256`);
+  return secret;
+}
+
+/**
+ * Validates apps/<slug>/app.json — the gallery entry the web app reads from
+ * manifest.json. Returns the parsed object (or null) so lintApp can merge it
+ * with the compose facts.
+ */
+function lintAppJson(slug, dir) {
+  const file = join(dir, "app.json");
+  if (!existsSync(file)) {
+    fail(`missing app.json in apps/${slug}/ (gallery metadata)`);
+    return null;
+  }
+  let data;
+  try {
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    fail(`app.json is not valid JSON: ${error.message}`);
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    fail("app.json must be a JSON object");
+    return null;
+  }
+  const prefix = `${slug}: `;
+
+  if (!Number.isInteger(data.order) || data.order < 1)
+    fail(`${prefix}order must be a positive integer`);
+  if (!STATUSES.has(data.status))
+    fail(`${prefix}status must be one of ${[...STATUSES].join("/")}`);
+  for (const field of ["name", "tagline", "description", "category"])
+    if (!isNonEmptyString(data[field]))
+      fail(`${prefix}${field} must be a non-empty string`);
+  if (isNonEmptyString(data.category) && !CATEGORY_RE.test(data.category))
+    fail(`${prefix}category "${data.category}" must be kebab-case [a-z0-9-]`);
+
+  // template.ref must be the release tag of THIS folder's slug.
+  const ref = data.template?.ref;
+  const refMatch = typeof ref === "string" ? TAG_RE.exec(ref) : null;
+  if (!refMatch)
+    fail(`${prefix}template.ref "${ref}" must match <slug>-<version>-r<N>`);
+  else if (refMatch[1] !== slug)
+    fail(`${prefix}template.ref "${ref}" must start with the folder slug "${slug}-"`);
+
+  if (!Array.isArray(data.generatedSecrets)) fail(`${prefix}generatedSecrets must be an array`);
+  else for (const secret of data.generatedSecrets) lintGeneratedSecret(prefix, secret);
+  if (!Array.isArray(data.inputs)) fail(`${prefix}inputs must be an array`);
+  else for (const input of data.inputs) lintInput(prefix, input);
+  if (data.publicUrlEnvVars !== undefined) {
+    if (!Array.isArray(data.publicUrlEnvVars)) fail(`${prefix}publicUrlEnvVars must be an array`);
+    else
+      for (const entry of data.publicUrlEnvVars)
+        lintEnvVarEntry(prefix, entry, "publicUrlEnvVars entry");
+  }
+  if (data.docsUrl !== undefined && (typeof data.docsUrl !== "string" || !/^https?:\/\//.test(data.docsUrl)))
+    fail(`${prefix}docsUrl must be an http(s) URL`);
+  if (data.postDeployNote !== undefined && typeof data.postDeployNote !== "string")
+    fail(`${prefix}postDeployNote must be a string`);
+  if (data.tags !== undefined) {
+    if (!Array.isArray(data.tags) || data.tags.some((t) => !isNonEmptyString(t)))
+      fail(`${prefix}tags must be an array of non-empty strings`);
+  }
+  if (data.readyPath !== undefined && (typeof data.readyPath !== "string" || !data.readyPath.startsWith("/")))
+    fail(`${prefix}readyPath must start with "/"`);
+  if (data.backup !== undefined) {
+    if (typeof data.backup !== "object" || typeof data.backup.eligible !== "boolean")
+      fail(`${prefix}backup must be an object with a boolean "eligible"`);
+  }
+
+  if (typeof data.license !== "object" || data.license === null || !isNonEmptyString(data.license.name))
+    fail(`${prefix}license.name must be a non-empty string`);
+  else if (typeof data.license.reviewed !== "boolean")
+    fail(`${prefix}license.reviewed must be a boolean`);
+  if (data.status === "available" && data.license?.reviewed !== true)
+    fail(`${prefix}available entries need license.reviewed = true (governance gate)`);
+  if (typeof data.assetsCleared !== "boolean")
+    fail(`${prefix}assetsCleared must be explicitly true or false`);
+  if (data.icon !== undefined) {
+    if (!isNonEmptyString(data.icon))
+      fail(`${prefix}icon must be a file name relative to the app folder`);
+    else if (!existsSync(join(dir, data.icon)))
+      fail(`${prefix}icon "${data.icon}" does not exist in apps/${slug}/`);
+    else if (data.assetsCleared === false)
+      fail(`${prefix}assetsCleared is false but an icon is set (use the generic icon)`);
+  }
+
+  // Env-var consistency (rule 6, ported from the web-side drift check):
+  // duplicate keys/vars; coverage against the compose happens in lintApp
+  // once the compose has been parsed.
+  const declaredVars = new Set();
+  const inputs = Array.isArray(data.inputs) ? data.inputs : [];
+  const secrets = Array.isArray(data.generatedSecrets) ? data.generatedSecrets : [];
+  const urlVars = Array.isArray(data.publicUrlEnvVars) ? data.publicUrlEnvVars : [];
+  const inputKeys = new Set();
+  for (const input of inputs) {
+    if (input?.key) {
+      if (inputKeys.has(input.key)) fail(`${prefix}duplicate input key "${input.key}"`);
+      inputKeys.add(input.key);
+    }
+    if (input?.envVar) {
+      if (declaredVars.has(input.envVar)) fail(`${prefix}duplicate envVar "${input.envVar}"`);
+      declaredVars.add(input.envVar);
+    }
+  }
+  for (const entry of [...secrets, ...urlVars])
+    if (entry?.envVar) {
+      if (declaredVars.has(entry.envVar)) fail(`${prefix}duplicate envVar "${entry.envVar}"`);
+      declaredVars.add(entry.envVar);
+    }
+  const userProvidedVars = new Set(
+    [...inputs, ...secrets].map((entry) => entry?.envVar).filter(Boolean),
+  );
+  const serviceEntries = [...inputs, ...secrets, ...urlVars].filter(
+    (entry) => entry && typeof entry.service === "string",
+  );
+  return { data, declaredVars, userProvidedVars, serviceEntries };
+}
+
 function lintApp(slug) {
   const dir = join(APPS_DIR, slug);
   const composePath = join(dir, "compose.yaml");
@@ -228,6 +425,8 @@ function lintApp(slug) {
   if (!existsSync(join(dir, "NOTES.md")))
     fail(`missing NOTES.md in apps/${slug}/ (required per template structure)`);
 
+  const appJson = lintAppJson(slug, dir);
+
   const raw = readFileSync(composePath, "utf8");
   if (/^\s*env_file\s*:/m.test(raw))
     fail(`compose.yaml: "env_file" is forbidden (rule 6)`);
@@ -238,7 +437,7 @@ function lintApp(slug) {
   const required = envVars.filter((v) => !v.hasDefault);
   if (required.length)
     info(
-      `required \${VAR}s without defaults (must be catalog inputs or generated secrets, rule 7): ${required
+      `required \${VAR}s without defaults (must be app.json inputs or generated secrets, rule 7): ${required
         .map((v) => v.name)
         .join(", ")}`,
     );
@@ -246,7 +445,7 @@ function lintApp(slug) {
   const { ok, json, detail } = composeConfig(composePath);
   if (!ok) {
     fail(`docker compose config failed: ${detail}`);
-    return { slug, envVars };
+    return appJson ? { appJson, facts: null } : null;
   }
 
   const services = json.services || {};
@@ -270,14 +469,39 @@ function lintApp(slug) {
       fail(`volume "${name}": external volumes are forbidden (rule 3)`);
   }
 
+  // Rule 6 / app.json ↔ compose coverage (the old web-side drift check).
+  if (appJson) {
+    const prefix = `${slug}: `;
+    const composeVarNames = new Set(envVars.map((v) => v.name));
+    for (const envVar of appJson.declaredVars)
+      if (!composeVarNames.has(envVar))
+        fail(`${prefix}env var "${envVar}" is not used in compose.yaml`);
+    for (const entry of appJson.serviceEntries)
+      if (!names.includes(entry.service))
+        fail(`${prefix}service "${entry.service}" (env var "${entry.envVar}") does not exist in compose.yaml`);
+    for (const v of required)
+      if (!appJson.userProvidedVars.has(v.name))
+        fail(
+          `${prefix}required \${${v.name}} has no default and is not declared as an input or generated secret (rule 6)`,
+        );
+    // URL variables must have a default (plan R7): the platform patches the
+    // real endpoint in after configure; nothing can resolve it at create time.
+    for (const entry of appJson.serviceEntries.filter((e) =>
+      (appJson.data.publicUrlEnvVars ?? []).includes(e),
+    )) {
+      const found = envVars.find((v) => v.name === entry.envVar);
+      if (found && !found.hasDefault)
+        fail(`${prefix}publicUrlEnvVar "${entry.envVar}" must have a ":-" default (rule 6 / R7)`);
+    }
+  }
+
   const published = [];
   for (const [name, svc] of Object.entries(services)) {
     for (const port of svc.ports || [])
       published.push({ service: name, target: port.target, protocol: port.protocol || "tcp" });
   }
 
-  return {
-    slug,
+  const facts = {
     composeFilePath: `apps/${slug}/compose.yaml`,
     images: names.map((n) => services[n].image).filter(Boolean),
     envVars,
@@ -285,7 +509,9 @@ function lintApp(slug) {
     publishedPorts: published,
     volumes: Object.keys(json.volumes || {}),
     jobServices: [...ctx.jobs],
+    services: names,
   };
+  return { appJson, facts };
 }
 
 function lintTag(tag) {
@@ -321,10 +547,21 @@ function main() {
   }
 
   console.log(`linting ${slugs.length} template(s)`);
-  const manifest = { generatedAt: new Date().toISOString(), apps: {} };
+  // manifest v2: app.json metadata merged with compose facts; deterministic
+  // (no generatedAt) so the CI freshness check is a clean `git diff`.
+  const manifest = { version: 2, apps: {} };
   for (const slug of slugs) {
     const result = lintApp(slug);
-    if (result) manifest.apps[slug] = result;
+    if (!result) continue;
+    const { appJson, facts } = result;
+    if (!appJson || !facts) continue;
+    const { template, ...meta } = appJson.data;
+    manifest.apps[slug] = {
+      slug,
+      ...meta,
+      template: { ref: template.ref, composeFilePath: facts.composeFilePath },
+      ...facts,
+    };
   }
   if (tag) lintTag(tag);
 

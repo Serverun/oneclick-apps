@@ -1,0 +1,18 @@
+{
+  "order": 1,
+  "status": "available",
+  "name": "راکت‌چت",
+  "tagline": "پیام‌رسان تیمی متن‌باز؛ گفتگوی زنده، کانال‌ها و اعلان‌ها.",
+  "description": "راکت‌چت یک پیام‌رسان تیمی متن‌باز است: گفتگوهای خصوصی و گروهی، کانال‌ها، اعلان‌ها و جستجو در تاریخچه پیام‌ها. با اولین بازدید، حساب مدیر خود را می‌سازید و بدون وابستگی به سرویس خارجی روی سرور شما اجرا می‌شود.",
+  "category": "chat",
+  "template": { "ref": "rocketchat-9.0.0-r1" },
+  "generatedSecrets": [],
+  "inputs": [],
+  "publicUrlEnvVars": [{ "envVar": "ROOT_URL", "service": "rocketchat" }],
+  "postDeployNote": "در اولین بازدید از آدرس، حساب مدیر را بسازید؛ دیتابیس داخل همین سرویس نگهداری می‌شود.",
+  "tags": ["چت", "پیام‌رسان", "گفتگو", "chat", "messaging", "team", "collaboration"],
+  "readyPath": "/",
+  "backup": { "eligible": true },
+  "license": { "spdx": "MIT", "name": "MIT", "reviewed": true },
+  "assetsCleared": false
+}
