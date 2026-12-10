@@ -424,6 +424,11 @@ function lintApp(slug) {
   }
   if (!existsSync(join(dir, "NOTES.md")))
     fail(`missing NOTES.md in apps/${slug}/ (required per template structure)`);
+  const detailPath = join(dir, "DETAIL.md");
+  if (!existsSync(detailPath))
+    fail(`missing DETAIL.md in apps/${slug}/ (required per template structure)`);
+  else if (!readFileSync(detailPath, "utf8").trim())
+    fail(`DETAIL.md in apps/${slug}/ is empty`);
 
   const appJson = lintAppJson(slug, dir);
 

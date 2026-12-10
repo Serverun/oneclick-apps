@@ -22,6 +22,8 @@ apps/
     app.json              # gallery metadata: name/description/icon/inputs/
                           # secrets/license — the web-side catalog entry
     NOTES.md              # upstream links, upgrade notes, known caveats
+    DETAIL.md             # user-facing Persian detail page content (fetched
+                          # by the web app at /oneclick/<slug>)
 scripts/lint-templates.mjs # rule checker (CI + local)
 manifest.json             # generated inventory (v2) the web app fetches:
                           # app.json metadata + compose facts, deterministic
@@ -67,12 +69,16 @@ prerequisites beyond what the template ships).
 
 ## Adding an app
 
-1. Create `apps/<slug>/` with `compose.yaml`, `app.json` and `NOTES.md`.
-   The folder name must equal the slug; `app.json` holds the whole gallery
-   entry (name, description, category, inputs, secrets, license gate,
-   `template.ref` of the tag you will cut, optional `icon` file). The lint
-   rejects an `available` entry whose license is not reviewed, an icon when
-   `assetsCleared` is false, and any env var that does not match the compose.
+1. Create `apps/<slug>/` with `compose.yaml`, `app.json`, `NOTES.md` and
+   `DETAIL.md`. The folder name must equal the slug; `app.json` holds the
+   whole gallery entry (name, description, category, inputs, secrets,
+   license gate, `template.ref` of the tag you will cut, optional `icon`
+   file). `DETAIL.md` is the user-facing Persian content rendered on the
+   app's detail page (what you get, who it's for, caveats, first-run
+   steps) — keep `NOTES.md` for operators. The lint rejects an `available`
+   entry whose license is not reviewed, an icon when `assetsCleared` is
+   false, a missing/empty `DETAIL.md`, and any env var that does not match
+   the compose.
 2. Run the lint locally: `node scripts/lint-templates.mjs` (needs Docker).
 3. Regenerate the inventory: `node scripts/lint-templates.mjs --write-manifest`.
 4. Open a PR. CI runs the same lint plus a manifest freshness check
@@ -99,6 +105,8 @@ Bump the image tag/digest (or fix the compose), update `template.ref` in
   it: `app.json` supplies name/description/icon/inputs/secrets/license,
   the compose facts supply images/ports/volumes. `appVersion` is derived
   from `template.ref`; a relative `icon` path becomes a raw GitHub URL.
+  Each app's detail page fetches `apps/<slug>/DETAIL.md` the same way
+  (raw URL, short cache) and falls back to `description` if it is missing.
 - Adding an app = one folder + one tag here. **No web redeploy.**
 - Governance gates (license review, logo/assets clearance) are enforced by
   `scripts/lint-templates.mjs`: an `available` entry must have

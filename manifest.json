@@ -9,6 +9,7 @@
       "tagline": "پیام‌رسان تیمی متن‌باز؛ گفتگوی زنده، کانال‌ها و اعلان‌ها.",
       "description": "راکت‌چت یک پیام‌رسان تیمی متن‌باز است: گفتگوهای خصوصی و گروهی، کانال‌ها، اعلان‌ها و جستجو در تاریخچه پیام‌ها. با اولین بازدید، حساب مدیر خود را می‌سازید و بدون وابستگی به سرویس خارجی روی سرور شما اجرا می‌شود.",
       "category": "chat",
+      "icon": "icon.png",
       "generatedSecrets": [],
       "inputs": [],
       "publicUrlEnvVars": [
@@ -36,7 +37,7 @@
         "name": "MIT",
         "reviewed": true
       },
-      "assetsCleared": false,
+      "assetsCleared": true,
       "template": {
         "ref": "rocketchat-9.0.0-r1",
         "composeFilePath": "apps/rocketchat/compose.yaml"
