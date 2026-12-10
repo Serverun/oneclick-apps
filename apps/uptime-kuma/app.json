@@ -1,0 +1,18 @@
+{
+  "order": 2,
+  "status": "available",
+  "name": "اپتایم کوما",
+  "tagline": "پایش از دسترس بودن وب‌سایت‌ها، APIها و سرویس‌ها با اعلان لحظه‌ای.",
+  "description": "اپتایم کوما یک ابزار متن‌باز برای پایش سرویس‌هاست: وب‌سایت‌ها، APIها و سرورها را با بازه‌های زمانی دلخواه بررسی می‌کند و در صورت قطعی یا کندی اعلان می‌فرستد. با اولین بازدید، حساب مدیر خود را می‌سازید و داشبورد وضعیت سرویس‌ها بی‌درنگ آماده است؛ داده‌ها روی سرور شما نگهداری می‌شود.",
+  "category": "monitoring",
+  "icon": "icon.png",
+  "template": { "ref": "uptime-kuma-1.23.17-r1" },
+  "generatedSecrets": [],
+  "inputs": [],
+  "postDeployNote": "در اولین بازدید از آدرس، حساب مدیر را بسازید و سرویس‌های خود را به داشبورد اضافه کنید.",
+  "tags": ["پایش", "مانیتورینگ", "از دسترس", "اعلان", "uptime", "monitoring", "status", "health-check"],
+  "readyPath": "/",
+  "backup": { "eligible": true },
+  "license": { "spdx": "MIT", "name": "MIT", "reviewed": true },
+  "assetsCleared": true
+}

@@ -1,0 +1,19 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1.23.17@sha256:3d632903e6af34139a37f18055c4f1bfd9b7205ae1138f1e5e8940ddc1d176f9
+    restart: unless-stopped
+    ports:
+      - "3000"
+    volumes:
+      - uptime_kuma_data:/app/data
+    environment:
+      UPTIME_KUMA_PORT: ${UPTIME_KUMA_PORT:-3000}
+    healthcheck:
+      test: ["CMD", "extra/healthcheck"]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  uptime_kuma_data:
